@@ -1,0 +1,13 @@
+{
+ "active_errors": [
+  {
+   "timeStamp": 1760107055654,
+   "DecErrorNum": 1349849090,
+   "LastSeen": "2025-10-10 16:37:35",
+   "ERRENUM": "ERR_PU_ENS_UGRID_LOW",
+   "DESCRDE": "ENS: Netzspannung zu klein",
+   "DESCREN": "ENS: Grid voltage too low"
+  }
+ ],
+ "na_errors": []
+}
