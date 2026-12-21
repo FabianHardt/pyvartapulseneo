@@ -133,3 +133,14 @@ async def test_unreachable():
     async with ModbusClient("127.0.0.1", 1, timeout=1) as client:
         with pytest.raises(VartaConnectionError):
             await client.read()
+
+
+@pytest.mark.parametrize(("guard", "expected"), [(True, 2_097_018), (False, 0)])
+async def test_charged_energy_drop(guard, expected):
+    device = FakeDevice({1000 + i: v for i, v in enumerate(REAL_BLOCK)} | {1102: 0})
+    server, port = await _serve(device)
+    async with server, ModbusClient("127.0.0.1", port, guard_counters=guard) as client:
+        await client.read()
+        device.registers[1069] = device.registers[1070] = 0
+        data = await client.read()
+    assert data.charged_energy == expected

@@ -40,11 +40,23 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-`ModbusClient(host, port=502, unit_id=1, timeout=5)` keeps one TCP connection open and reconnects
+`ModbusClient(host, port=502, unit_id=1, timeout=5, *, guard_counters=True)` keeps one TCP connection open and reconnects
 after errors. `WebClient` logs in on demand and again when the session expires. Pass an existing
 `aiohttp.ClientSession` with `session=`; it needs `cookie_jar=aiohttp.CookieJar(unsafe=True)`,
 because the login cookie is set for an IP address. The device uses a self-signed certificate, so
 certificate verification is disabled for these requests.
+
+### Energy counters
+
+The battery briefly reports its energy counters as 0 while its energy management system restarts.
+Code that sums up energy, such as Home Assistant's statistics, would take that for a meter reset
+and count the whole history again. Both clients therefore pass the counters (`charged_energy` of
+`ModbusData`, all `*_energy` values of `WebData`) through a `CounterGuard`: a reading that goes
+backwards, or rises by more than 10 kW could deliver since the last accepted one, is ignored and the
+last value is reported instead. After 10 plausible readings in a row, the new level is accepted, so a
+real reset is picked up. The guard keeps its state in the client, so reuse one client for all reads.
+`WebData.raw` always holds the unfiltered answer. Pass `guard_counters=False` to get the raw
+counters.
 
 Errors are raised as `VartaConnectionError` (device unreachable or unexpected answer) and
 `VartaAuthError` (login rejected or missing), both subclasses of `VartaError`.

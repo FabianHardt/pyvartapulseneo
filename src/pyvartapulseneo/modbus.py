@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import struct
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, replace
 from enum import StrEnum
 
+from .counter import CounterGuard
 from .exceptions import VartaConnectionError
 
 READ_HOLDING_REGISTERS = 3
@@ -148,9 +150,21 @@ def decode(block: list[int], pv_power: int | None = None) -> ModbusData:
 
 
 class ModbusClient:
-    """Reads holding registers over one persistent TCP connection. Never writes."""
+    """Reads holding registers over one persistent TCP connection. Never writes.
 
-    def __init__(self, host: str, port: int = 502, unit_id: int = 1, timeout: float = 5) -> None:
+    `read()` passes the charged energy counter through a `CounterGuard` unless
+    `guard_counters` is False.
+    """
+
+    def __init__(
+        self,
+        host: str,
+        port: int = 502,
+        unit_id: int = 1,
+        timeout: float = 5,
+        *,
+        guard_counters: bool = True,
+    ) -> None:
         self._host = host
         self._port = port
         self._unit_id = unit_id
@@ -159,6 +173,7 @@ class ModbusClient:
         self._writer: asyncio.StreamWriter | None = None
         self._tid = 0
         self._lock = asyncio.Lock()
+        self._charged = CounterGuard() if guard_counters else None
 
     async def __aenter__(self) -> ModbusClient:
         return self
@@ -209,4 +224,9 @@ class ModbusClient:
             pv = (await self.read_registers(PV_REGISTER, 1))[0]
         except VartaConnectionError:
             pv = None
-        return decode(block, pv)
+        data = decode(block, pv)
+        if self._charged is None:
+            return data
+        charged = self._charged.update(data.charged_energy, time.monotonic())
+        assert charged is not None
+        return replace(data, charged_energy=int(charged))
