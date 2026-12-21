@@ -12,6 +12,9 @@ USER, PASSWORD = "user", "secret"
 CALLS = web.AppKey("calls", dict)
 
 
+DATA = web.AppKey("data", dict)
+
+
 def make_app(*, data_status: int = 200, data_body: str | None = None) -> web.Application:
     sessions: set[str] = set()
     calls = {"login": 0}
@@ -37,7 +40,7 @@ def make_app(*, data_status: int = 200, data_body: str | None = None) -> web.App
             return web.Response(status=401)
         if data_body is not None:
             return web.Response(status=data_status, text=data_body)
-        return web.json_response(load("cgi_data.json"), status=data_status)
+        return web.json_response(request.app[DATA], status=data_status)
 
     async def error(request: web.Request) -> web.Response:
         if not authorized(request):
@@ -46,6 +49,7 @@ def make_app(*, data_status: int = 200, data_body: str | None = None) -> web.App
 
     app = web.Application()
     app[CALLS] = calls
+    app[DATA] = load("cgi_data.json")
     app.router.add_post("/cgi/login", login)
     app.router.add_get("/cgi/info", info)
     app.router.add_get("/cgi/data", data)
@@ -147,3 +151,25 @@ def test_missing_values_are_none():
     assert data.cycles is None
     assert data.grid_voltage is None
     assert data.active_errors == []
+
+
+async def test_counter_drop_is_ignored(aiohttp_server):
+    app = make_app()
+    async with await _client(aiohttp_server, app, username=USER, password=PASSWORD) as client:
+        first = await client.read()
+        app[DATA]["pulse"]["procImg"]["counters"]["energyCounterAcIn_Ws"] = 0
+        second = await client.read()
+    assert first.charged_energy is not None
+    assert second.charged_energy == first.charged_energy
+    assert second.raw["pulse"]["procImg"]["counters"]["energyCounterAcIn_Ws"] == 0
+
+
+async def test_counter_guard_can_be_disabled(aiohttp_server):
+    app = make_app()
+    async with await _client(
+        aiohttp_server, app, username=USER, password=PASSWORD, guard_counters=False
+    ) as client:
+        await client.read()
+        app[DATA]["pulse"]["procImg"]["counters"]["energyCounterAcIn_Ws"] = 0
+        second = await client.read()
+    assert second.charged_energy == 0

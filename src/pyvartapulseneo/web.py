@@ -2,14 +2,26 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import time
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import aiohttp
 
+from .counter import CounterGuard
 from .exceptions import VartaAuthError, VartaConnectionError
 
 DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=10)
+
+ENERGY_COUNTERS = (
+    "charged_energy",
+    "discharged_energy",
+    "battery_charged_energy",
+    "battery_discharged_energy",
+    "grid_import_energy",
+    "grid_export_energy",
+    "pv_energy",
+)
 
 
 def _get(data: Any, *path: str) -> Any:
@@ -140,7 +152,8 @@ class WebClient:
 
     The device serves a self-signed certificate, so certificate checks are off. The login is a
     session cookie set for the device's IP address: a passed-in session needs a cookie jar created
-    with `aiohttp.CookieJar(unsafe=True)`.
+    with `aiohttp.CookieJar(unsafe=True)`. `read()` passes the energy counters through a
+    `CounterGuard` unless `guard_counters` is False.
     """
 
     def __init__(
@@ -151,12 +164,14 @@ class WebClient:
         *,
         session: aiohttp.ClientSession | None = None,
         base_url: str | None = None,
+        guard_counters: bool = True,
     ) -> None:
         self._base = (base_url or f"https://{host}").rstrip("/") + "/"
         self._username = username
         self._password = password
         self._session = session
         self._own_session = session is None
+        self._counters = {key: CounterGuard() for key in ENERGY_COUNTERS} if guard_counters else {}
 
     @property
     def has_credentials(self) -> bool:
@@ -218,4 +233,11 @@ class WebClient:
         """Read `cgi/data` and `cgi/error`. Logs in when needed."""
         data = await self._get("cgi/data")
         errors = await self._get("cgi/error")
-        return WebData.from_api(data, errors)
+        result = WebData.from_api(data, errors)
+        if not self._counters:
+            return result
+        now = time.monotonic()
+        guarded: dict[str, Any] = {
+            key: guard.update(getattr(result, key), now) for key, guard in self._counters.items()
+        }
+        return replace(result, **guarded)
