@@ -52,9 +52,10 @@ The battery briefly reports its energy counters as 0 while its energy management
 Code that sums up energy, such as Home Assistant's statistics, would take that for a meter reset
 and count the whole history again. Both clients therefore pass the counters (`charged_energy` of
 `ModbusData`, all `*_energy` values of `WebData`) through a `CounterGuard`: a reading that goes
-backwards, or rises by more than 10 kW could deliver since the last accepted one, is ignored and the
-last value is reported instead. After 10 plausible readings in a row, the new level is accepted, so a
-real reset is picked up. The guard keeps its state in the client, so reuse one client for all reads.
+backwards, or rises faster than plausible since the last accepted one (10 kW for the battery
+counters, 100 kW for the grid and PV counters), is ignored and the last value is reported instead.
+After 10 plausible readings in a row, the new level is accepted, so a real reset is picked up. The
+guard keeps its state in the client, so reuse one client for all reads.
 `WebData.raw` always holds the unfiltered answer. Pass `guard_counters=False` to get the raw
 counters.
 
