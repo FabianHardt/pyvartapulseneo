@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import aiohttp
 import pytest
 from aiohttp import web
@@ -173,3 +175,28 @@ async def test_counter_guard_can_be_disabled(aiohttp_server):
         app[DATA]["pulse"]["procImg"]["counters"]["energyCounterAcIn_Ws"] = 0
         second = await client.read()
     assert second.charged_energy == 0
+
+
+@pytest.mark.parametrize(
+    ("raw_key", "attribute", "power", "accepted"),
+    [
+        ("energyCounterHouseIn_Ws", "grid_import_energy", 12_000, True),
+        ("energyCounterHouseOut_Ws", "grid_export_energy", 12_000, True),
+        ("energyCounterPvOut_Ws", "pv_energy", 12_000, True),
+        ("energyCounterHouseIn_Ws", "grid_import_energy", 200_000, False),
+        ("energyCounterAcIn_Ws", "charged_energy", 12_000, False),
+    ],
+)
+async def test_counter_limits(aiohttp_server, monkeypatch, raw_key, attribute, power, accepted):
+    clock = SimpleNamespace(now=0.0)
+    monkeypatch.setattr("pyvartapulseneo.web.time", SimpleNamespace(monotonic=lambda: clock.now))
+    app = make_app()
+    counters = app[DATA]["pulse"]["procImg"]["counters"]
+    start = counters[raw_key] = 3_600_000
+    async with await _client(aiohttp_server, app, username=USER, password=PASSWORD) as client:
+        await client.read()
+        for minute in (1, 2, 3):
+            clock.now = 60.0 * minute
+            counters[raw_key] = start + power * 60 * minute
+            value = getattr(await client.read(), attribute)
+            assert value == pytest.approx((counters[raw_key] if accepted else start) / 3600)

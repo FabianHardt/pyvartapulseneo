@@ -8,20 +8,20 @@ from typing import Any
 
 import aiohttp
 
-from .counter import CounterGuard
+from .counter import MAX_HOUSE_POWER_W, MAX_POWER_W, CounterGuard
 from .exceptions import VartaAuthError, VartaConnectionError
 
 DEFAULT_TIMEOUT = aiohttp.ClientTimeout(total=10)
 
-ENERGY_COUNTERS = (
-    "charged_energy",
-    "discharged_energy",
-    "battery_charged_energy",
-    "battery_discharged_energy",
-    "grid_import_energy",
-    "grid_export_energy",
-    "pv_energy",
-)
+ENERGY_COUNTERS = {
+    "charged_energy": MAX_POWER_W,
+    "discharged_energy": MAX_POWER_W,
+    "battery_charged_energy": MAX_POWER_W,
+    "battery_discharged_energy": MAX_POWER_W,
+    "grid_import_energy": MAX_HOUSE_POWER_W,
+    "grid_export_energy": MAX_HOUSE_POWER_W,
+    "pv_energy": MAX_HOUSE_POWER_W,
+}
 
 
 def _get(data: Any, *path: str) -> Any:
@@ -171,7 +171,11 @@ class WebClient:
         self._password = password
         self._session = session
         self._own_session = session is None
-        self._counters = {key: CounterGuard() for key in ENERGY_COUNTERS} if guard_counters else {}
+        self._counters = (
+            {key: CounterGuard(limit) for key, limit in ENERGY_COUNTERS.items()}
+            if guard_counters
+            else {}
+        )
 
     @property
     def has_credentials(self) -> bool:
